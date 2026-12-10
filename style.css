@@ -365,6 +365,92 @@ select:focus-visible {
   font-size: 0.9rem;
 }
 
+.unreachable-guide .guide-intro {
+  font-size: 0.85rem;
+  color: var(--text-dim);
+  margin: 0 0 0.75rem;
+}
+
+.ug-diagram {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 0.75rem 0;
+  margin-bottom: 0.5rem;
+}
+
+.ug-chain {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ug-node {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  border: 1px solid var(--panel-border);
+  background: #0f1115;
+}
+
+.ug-node-initial {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.ug-node-reachable {
+  border-color: var(--accent-dim);
+  color: var(--text);
+}
+
+.ug-node-unreachable {
+  border-color: var(--danger);
+  color: var(--danger);
+  animation: ug-pulse 1.6s ease-in-out infinite;
+}
+
+.ug-edge {
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
+
+.ug-caption {
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  margin: 0.4rem 0 0.75rem;
+}
+
+.ug-tips-heading {
+  font-size: 0.85rem;
+  margin: 0 0 0.3rem;
+  color: var(--text-dim);
+}
+
+.ug-tips {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+
+.ug-tips li {
+  margin-bottom: 0.3rem;
+}
+
+@keyframes ug-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(224, 102, 95, 0.55); }
+  50% { box-shadow: 0 0 0 6px rgba(224, 102, 95, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ug-node-unreachable {
+    animation: none;
+  }
+}
+
 .site-footer {
   text-align: center;
   padding: 1.25rem;

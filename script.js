@@ -26,6 +26,21 @@
     "Avoid names that could apply to either a state or an event — keep the two vocabularies distinct"
   ];
 
+  // Static reference guide shown alongside the live checklist (and included in
+  // HTML exports). Its example is intentionally fixed — it illustrates the
+  // concept, not the user's own machine.
+  var UNREACHABLE_GUIDE = {
+    intro: "A state is unreachable if no transition ever leads into it and it isn't the initial state (the first state you add). Unreachable states are dead code: any behavior you define for them can never run, because the machine can never enter them.",
+    caption: "Idle is the initial state. Running is reachable via the start event. Orphan has no incoming transition, so it can never be entered.",
+    tips: [
+      "List every transition before relying on the checklist — unreachable states often creep in when a state is created but the transition into it is forgotten.",
+      "Re-run the automated 'Unreachable states' check after every edit, not just at the end.",
+      "If a state is only reached through a planned future feature, add a placeholder transition into it instead of leaving it fully isolated.",
+      "Delete states you no longer transition into, rather than leaving them as unreachable leftovers.",
+      "Only the very first state you add is treated as the initial state — reordering states afterward doesn't change that."
+    ]
+  };
+
   var state = {
     name: "",
     states: [],
@@ -477,75 +492,140 @@
     var container = els.checklistOutput;
     container.innerHTML = "";
 
-    if (!state.states.length && !state.events.length && !state.transitions.length) {
+    var hasData = state.states.length || state.events.length || state.transitions.length;
+
+    if (!hasData) {
       var p = document.createElement("p");
       p.className = "empty-msg";
       p.textContent = "Add states, events, and transitions to generate your checklist.";
       container.appendChild(p);
-      return;
-    }
-
-    var groups = ["States", "Events", "Transitions", "Naming conventions", "Best practices"];
-    groups.forEach(function (groupName) {
-      var groupItems = items.filter(function (it) {
-        return it.group === groupName;
-      });
-      if (!groupItems.length) return;
-
-      var section = document.createElement("div");
-      section.className = "checklist-section";
-      var h3 = document.createElement("h3");
-      h3.textContent = groupName;
-      section.appendChild(h3);
-
-      var ul = document.createElement("ul");
-      ul.className = "check-list";
-      groupItems.forEach(function (it) {
-        var li = document.createElement("li");
-        var isChecked = !!state.checked[it.key];
-        li.className = "checklist-item" + (isChecked ? " checked" : "");
-
-        var checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        var id = "chk-" + slugify(it.key);
-        checkbox.id = id;
-        checkbox.checked = isChecked;
-        checkbox.addEventListener("change", function () {
-          state.checked[it.key] = checkbox.checked;
-          persistCurrent();
-          li.className = "checklist-item" + (checkbox.checked ? " checked" : "");
+    } else {
+      var groups = ["States", "Events", "Transitions", "Naming conventions", "Best practices"];
+      groups.forEach(function (groupName) {
+        var groupItems = items.filter(function (it) {
+          return it.group === groupName;
         });
+        if (!groupItems.length) return;
 
-        var label = document.createElement("label");
-        label.setAttribute("for", id);
-        label.textContent = it.label;
+        var section = document.createElement("div");
+        section.className = "checklist-section";
+        var h3 = document.createElement("h3");
+        h3.textContent = groupName;
+        section.appendChild(h3);
 
-        li.appendChild(checkbox);
-        li.appendChild(label);
-        ul.appendChild(li);
+        var ul = document.createElement("ul");
+        ul.className = "check-list";
+        groupItems.forEach(function (it) {
+          var li = document.createElement("li");
+          var isChecked = !!state.checked[it.key];
+          li.className = "checklist-item" + (isChecked ? " checked" : "");
+
+          var checkbox = document.createElement("input");
+          checkbox.type = "checkbox";
+          var id = "chk-" + slugify(it.key);
+          checkbox.id = id;
+          checkbox.checked = isChecked;
+          checkbox.addEventListener("change", function () {
+            state.checked[it.key] = checkbox.checked;
+            persistCurrent();
+            li.className = "checklist-item" + (checkbox.checked ? " checked" : "");
+          });
+
+          var label = document.createElement("label");
+          label.setAttribute("for", id);
+          label.textContent = it.label;
+
+          li.appendChild(checkbox);
+          li.appendChild(label);
+          ul.appendChild(li);
+        });
+        section.appendChild(ul);
+        container.appendChild(section);
       });
-      section.appendChild(ul);
-      container.appendChild(section);
-    });
 
-    var checks = computeAutoChecks();
-    if (checks.length) {
-      var checkSection = document.createElement("div");
-      checkSection.className = "checklist-section";
-      var h3c = document.createElement("h3");
-      h3c.textContent = "Automated checks";
-      checkSection.appendChild(h3c);
-      var ulc = document.createElement("ul");
-      ulc.className = "check-list";
-      checks.forEach(function (c) {
-        var li = document.createElement("li");
-        li.className = c.ok ? "checks-pass" : "checks-warn";
-        li.textContent = (c.ok ? "✓ " : "⚠ ") + c.text;
-        ulc.appendChild(li);
-      });
-      checkSection.appendChild(ulc);
-      container.appendChild(checkSection);
+      var checks = computeAutoChecks();
+      if (checks.length) {
+        var checkSection = document.createElement("div");
+        checkSection.className = "checklist-section";
+        var h3c = document.createElement("h3");
+        h3c.textContent = "Automated checks";
+        checkSection.appendChild(h3c);
+        var ulc = document.createElement("ul");
+        ulc.className = "check-list";
+        checks.forEach(function (c) {
+          var li = document.createElement("li");
+          li.className = c.ok ? "checks-pass" : "checks-warn";
+          li.textContent = (c.ok ? "✓ " : "⚠ ") + c.text;
+          ulc.appendChild(li);
+        });
+        checkSection.appendChild(ulc);
+        container.appendChild(checkSection);
+      }
     }
+
+    renderUnreachableGuide(container);
+  }
+
+  function createGuideNode(label, kind) {
+    var node = document.createElement("span");
+    node.className = "ug-node ug-node-" + kind;
+    node.textContent = label;
+    return node;
+  }
+
+  // Static "Unreachable States" reference section: explanation, a fixed
+  // example diagram (with a pulsing highlight on the unreachable node), and
+  // prevention tips. Shown regardless of the user's own data.
+  function renderUnreachableGuide(container) {
+    var section = document.createElement("div");
+    section.className = "checklist-section unreachable-guide";
+
+    var h3 = document.createElement("h3");
+    h3.textContent = "Unreachable states: guide";
+    section.appendChild(h3);
+
+    var intro = document.createElement("p");
+    intro.className = "guide-intro";
+    intro.textContent = UNREACHABLE_GUIDE.intro;
+    section.appendChild(intro);
+
+    var diagram = document.createElement("div");
+    diagram.className = "ug-diagram";
+    diagram.setAttribute("role", "img");
+    diagram.setAttribute("aria-label", UNREACHABLE_GUIDE.caption);
+
+    var chain = document.createElement("div");
+    chain.className = "ug-chain";
+    var edge = document.createElement("span");
+    edge.className = "ug-edge";
+    edge.textContent = "--(start)-->";
+    chain.appendChild(createGuideNode("Idle", "initial"));
+    chain.appendChild(edge);
+    chain.appendChild(createGuideNode("Running", "reachable"));
+    diagram.appendChild(chain);
+    diagram.appendChild(createGuideNode("Orphan", "unreachable"));
+    section.appendChild(diagram);
+
+    var caption = document.createElement("p");
+    caption.className = "ug-caption";
+    caption.textContent = UNREACHABLE_GUIDE.caption;
+    section.appendChild(caption);
+
+    var tipsHeading = document.createElement("p");
+    tipsHeading.className = "ug-tips-heading";
+    tipsHeading.textContent = "Prevention tips:";
+    section.appendChild(tipsHeading);
+
+    var tipsList = document.createElement("ul");
+    tipsList.className = "ug-tips";
+    UNREACHABLE_GUIDE.tips.forEach(function (tip) {
+      var li = document.createElement("li");
+      li.textContent = tip;
+      tipsList.appendChild(li);
+    });
+    section.appendChild(tipsList);
+
+    container.appendChild(section);
   }
 
   function renderAll() {
@@ -638,6 +718,27 @@
 
   // ---------- Download ----------
 
+  function buildUnreachableGuideHtml() {
+    var tipsRows = UNREACHABLE_GUIDE.tips.map(function (tip) {
+      return "<li>" + escapeHtml(tip) + "</li>";
+    }).join("\n");
+    return '<div class="checklist-section unreachable-guide">' +
+      "<h3>Unreachable states: guide</h3>" +
+      '<p class="guide-intro">' + escapeHtml(UNREACHABLE_GUIDE.intro) + "</p>" +
+      '<div class="ug-diagram" role="img" aria-label="' + escapeHtml(UNREACHABLE_GUIDE.caption) + '">' +
+      '<div class="ug-chain">' +
+      '<span class="ug-node ug-node-initial">Idle</span>' +
+      '<span class="ug-edge">--(start)--&gt;</span>' +
+      '<span class="ug-node ug-node-reachable">Running</span>' +
+      "</div>" +
+      '<span class="ug-node ug-node-unreachable">Orphan</span>' +
+      "</div>" +
+      '<p class="ug-caption">' + escapeHtml(UNREACHABLE_GUIDE.caption) + "</p>" +
+      '<p class="ug-tips-heading">Prevention tips:</p>' +
+      '<ul class="ug-tips">' + tipsRows + "</ul>" +
+      "</div>";
+  }
+
   function buildDownloadHtml() {
     var title = state.name || "State Machine Checklist";
     var items = buildChecklistItems();
@@ -664,6 +765,8 @@
       checksHtml = '<div class="checklist-section"><h3>Automated checks (at time of export)</h3><ul class="check-list">' + checkRows + "</ul></div>";
     }
 
+    var guideHtml = buildUnreachableGuideHtml();
+
     var storageKey = "smc_export_" + slugify(title);
 
     return "<!DOCTYPE html>\n" +
@@ -672,7 +775,9 @@
       "<title>" + escapeHtml(title) + " — State Machine Checklist</title>\n" +
       "<style>\n" +
       // Always the dark palette, regardless of the theme active in the editor session.
-      ":root{color-scheme:dark;--bg:#0f1115;--panel-border:#2a2e38;--text:#e4e6eb;--text-dim:#9aa0ac;--accent:#5fd3a4;--warn:#e0b85f;}\n" +
+      // --bg/--text are tuned slightly darker/brighter than the live editor's
+      // dark theme in style.css for stronger contrast in exported, read-only pages.
+      ":root{color-scheme:dark;--bg:#0a0c10;--panel-border:#2a2e38;--text:#f5f7fa;--text-dim:#9aa0ac;--accent:#5fd3a4;--warn:#e0b85f;--danger:#e0665f;}\n" +
       "html{background:var(--bg);}\n" +
       "body{background:var(--bg);color:var(--text);font-family:SFMono-Regular,Consolas,'Liberation Mono',Menlo,Courier,monospace;line-height:1.5;max-width:760px;margin:0 auto;padding:2rem 1.25rem;}\n" +
       "h1{font-size:1.5rem;} h3{font-size:0.9rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;border-bottom:1px solid var(--panel-border);padding-bottom:0.3rem;}\n" +
@@ -681,11 +786,24 @@
       ".checklist-item input{margin-top:0.2rem;accent-color:var(--accent);}\n" +
       ".checklist-item.checked label{color:var(--text-dim);text-decoration:line-through;}\n" +
       ".checks-pass{color:var(--accent);padding:0.3rem 0;font-size:0.85rem;} .checks-warn{color:var(--warn);padding:0.3rem 0;font-size:0.85rem;}\n" +
+      ".guide-intro{font-size:0.85rem;color:var(--text-dim);margin:0 0 0.75rem;}\n" +
+      ".ug-diagram{display:flex;flex-wrap:wrap;align-items:center;gap:1.25rem;padding:0.75rem 0;margin-bottom:0.5rem;}\n" +
+      ".ug-chain{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;}\n" +
+      ".ug-node{display:inline-flex;align-items:center;padding:0.3rem 0.7rem;border-radius:999px;font-size:0.8rem;border:1px solid var(--panel-border);}\n" +
+      ".ug-node-initial{border-color:var(--accent);color:var(--accent);}\n" +
+      ".ug-node-reachable{border-color:var(--accent);color:var(--text);}\n" +
+      ".ug-node-unreachable{border-color:var(--danger);color:var(--danger);animation:ug-pulse 1.6s ease-in-out infinite;}\n" +
+      ".ug-edge{color:var(--text-dim);font-size:0.75rem;}\n" +
+      ".ug-caption{color:var(--text-dim);font-size:0.8rem;margin:0.4rem 0 0.75rem;}\n" +
+      ".ug-tips-heading{font-size:0.85rem;margin:0 0 0.3rem;color:var(--text-dim);}\n" +
+      ".ug-tips{margin:0;padding-left:1.1rem;font-size:0.85rem;} .ug-tips li{margin-bottom:0.3rem;}\n" +
+      "@keyframes ug-pulse{0%,100%{box-shadow:0 0 0 0 rgba(224,102,95,0.55);}50%{box-shadow:0 0 0 6px rgba(224,102,95,0);}}\n" +
+      "@media (prefers-reduced-motion: reduce){.ug-node-unreachable{animation:none;}}\n" +
       "footer{margin-top:2rem;color:var(--text-dim);font-size:0.85rem;text-align:center;border-top:1px solid var(--panel-border);padding-top:1rem;}\n" +
       "</style>\n</head>\n<body>\n" +
       "<h1>" + escapeHtml(title) + "</h1>\n" +
       "<p>Exported state machine checklist. Progress on this page is saved to this browser only.</p>\n" +
-      sectionsHtml + "\n" + checksHtml + "\n" +
+      sectionsHtml + "\n" + checksHtml + "\n" + guideHtml + "\n" +
       "<footer><p>Made by Eli</p></footer>\n" +
       "<script>\n" +
       "(function(){\n" +

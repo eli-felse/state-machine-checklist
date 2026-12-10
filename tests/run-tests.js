@@ -250,7 +250,33 @@ function cssVars(blockRegex) {
 }
 var DARK = cssVars(/:root\s*\{([^}]*)\}/);
 var LIGHT = cssVars(/body\.light-theme\s*\{([^}]*)\}/);
-var EXPORT_VARS = ["--bg", "--panel-border", "--text", "--text-dim", "--accent", "--warn"];
+var EXPORT_VARS = ["--bg", "--panel-border", "--text", "--text-dim", "--accent", "--warn", "--danger"];
+
+// --bg and --text are deliberately tuned for the HTML export (see
+// buildDownloadHtml in script.js): slightly darker background, slightly
+// brighter text than the live editor's dark theme in style.css, for
+// stronger contrast in exported, read-only pages. Every other export
+// variable is inherited unchanged from style.css's dark theme.
+var EXPORT_DARK = Object.assign({}, DARK, { "--bg": "#0a0c10", "--text": "#f5f7fa" });
+
+// WCAG 2.x relative luminance / contrast ratio, used to verify the export
+// palette is actually readable (not just "different").
+function relLuminance(hex) {
+  var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  assert.ok(m, "expected a #rrggbb colour, got: " + hex);
+  var channels = [m[1], m[2], m[3]].map(function (h) {
+    var c = parseInt(h, 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+function contrastRatio(hexA, hexB) {
+  var lA = relLuminance(hexA);
+  var lB = relLuminance(hexB);
+  var lighter = Math.max(lA, lB);
+  var darker = Math.min(lA, lB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
 
 function exportedVars(html) {
   var m = html.match(/:root\{([^}]*)\}/);
@@ -464,7 +490,9 @@ test("unreachable: passing check is exported as a pass row", function () {
   buildSampleMachine(app);
   var out = app.exportHtml().html;
   assert.ok(/class="checks-pass">&#10003; Every state is reachable/.test(out));
-  assert.ok(!/Unreachable states/.test(out));
+  // The static guide section always mentions "Unreachable states" in its
+  // heading/caption; what must be absent is a *warning* row for it.
+  assert.ok(!/class="checks-warn">[^<]*Unreachable states/.test(out));
 });
 
 // =====================================================================
@@ -490,7 +518,7 @@ test("export (dark editor): declares the dark palette and color-scheme", functio
   assert.ok(!/color-scheme:\s*light/.test(html));
   var vars = exportedVars(html);
   EXPORT_VARS.forEach(function (k) {
-    assert.strictEqual(vars[k], DARK[k], k + " in export should equal the dark value in style.css");
+    assert.strictEqual(vars[k], EXPORT_DARK[k], k + " in export should equal the export's dark palette value");
   });
 });
 
@@ -503,7 +531,7 @@ test("export (light editor): still uses the dark palette", function () {
   var html = app.exportHtml().html;
   var vars = exportedVars(html);
   EXPORT_VARS.forEach(function (k) {
-    assert.strictEqual(vars[k], DARK[k], k + " must be the dark value even from light mode");
+    assert.strictEqual(vars[k], EXPORT_DARK[k], k + " must be the export's dark value even from light mode");
     assert.notStrictEqual(vars[k], LIGHT[k], k + " must not be the light value");
   });
   assert.ok(/color-scheme:\s*dark/.test(html));
@@ -551,8 +579,8 @@ test("export: dark even when light theme is restored from storage on reload", fu
   var reloaded = createApp(first.storage);
   assert.ok(reloaded.body.classList.contains("light-theme"), "reload restores light theme");
   var vars = exportedVars(reloaded.exportHtml().html);
-  assert.strictEqual(vars["--bg"], DARK["--bg"]);
-  assert.strictEqual(vars["--text"], DARK["--text"]);
+  assert.strictEqual(vars["--bg"], EXPORT_DARK["--bg"]);
+  assert.strictEqual(vars["--text"], EXPORT_DARK["--text"]);
 });
 
 test("export: toggling the editor theme does not change the stored export content or checklist data", function () {
@@ -623,7 +651,16 @@ test("export: empty checklist still exports a valid dark page with a default tit
   assert.strictEqual(out.filename, "state-machine-checklist.html");
   assert.ok(out.html.indexOf("<h1>State Machine Checklist</h1>") !== -1);
   assert.ok(/color-scheme:\s*dark/.test(out.html));
-  assert.strictEqual(exportedVars(out.html)["--bg"], DARK["--bg"]);
+  assert.strictEqual(exportedVars(out.html)["--bg"], EXPORT_DARK["--bg"]);
+});
+
+test("export: --bg/--text are tuned independently of the live editor's dark theme, with strong contrast", function () {
+  assert.notStrictEqual(EXPORT_DARK["--bg"], DARK["--bg"], "export background should differ from style.css's dark theme");
+  assert.notStrictEqual(EXPORT_DARK["--text"], DARK["--text"], "export text colour should differ from style.css's dark theme");
+  var exportRatio = contrastRatio(EXPORT_DARK["--bg"], EXPORT_DARK["--text"]);
+  var editorRatio = contrastRatio(DARK["--bg"], DARK["--text"]);
+  assert.ok(exportRatio >= 15, "export contrast ratio should be very high (WCAG AAA), got " + exportRatio.toFixed(2));
+  assert.ok(exportRatio > editorRatio, "export contrast should be an improvement over the live editor's dark theme");
 });
 
 test("export: embedded script is syntactically valid JavaScript", function () {
@@ -633,6 +670,84 @@ test("export: embedded script is syntactically valid JavaScript", function () {
   var m = html.match(/<script>\n([\s\S]*?)<\/script>/);
   assert.ok(m, "inline script present");
   assert.doesNotThrow(function () { new vm.Script(m[1]); });
+});
+
+// =====================================================================
+// Unreachable states guide (static reference section)
+// =====================================================================
+
+function guideSection(app) {
+  return findAll(app.$("checklist-output"), function (n) {
+    return n.classList && n.classList.contains("unreachable-guide");
+  })[0];
+}
+
+function guideNode(app, kind) {
+  return findAll(app.$("checklist-output"), function (n) {
+    return n.classList && n.classList.contains("ug-node-" + kind);
+  })[0];
+}
+
+test("guide: the unreachable-states guide is shown even on a completely empty checklist", function () {
+  var app = createApp();
+  var section = guideSection(app);
+  assert.ok(section, "guide section should always be present");
+  assert.ok(/Unreachable states: guide/.test(section.textContent));
+});
+
+test("guide: the empty-state message is still shown alongside the guide", function () {
+  var app = createApp();
+  var empty = findAll(app.$("checklist-output"), function (n) { return n.className === "empty-msg"; })[0];
+  assert.ok(empty, "empty-state message must still render");
+  assert.ok(guideSection(app), "guide must render too");
+});
+
+test("guide: shows a fixed example diagram with initial, reachable and unreachable nodes", function () {
+  var app = createApp();
+  var initial = guideNode(app, "initial");
+  var reachable = guideNode(app, "reachable");
+  var unreachable = guideNode(app, "unreachable");
+  assert.strictEqual(initial.textContent, "Idle");
+  assert.strictEqual(reachable.textContent, "Running");
+  assert.strictEqual(unreachable.textContent, "Orphan");
+});
+
+test("guide: example diagram is fixed and does not reflect the user's own states", function () {
+  var app = createApp();
+  buildSampleMachine(app); // adds Idle/Running/Done, unrelated custom names
+  app.addState("CompletelyCustomState");
+  assert.strictEqual(guideNode(app, "initial").textContent, "Idle");
+  assert.strictEqual(guideNode(app, "reachable").textContent, "Running");
+  assert.strictEqual(guideNode(app, "unreachable").textContent, "Orphan");
+});
+
+test("guide: lists multiple concrete prevention tips", function () {
+  var app = createApp();
+  var tips = findAll(app.$("checklist-output"), function (n) {
+    return n.parent && n.parent.className === "ug-tips" && n.tagName === "LI";
+  });
+  assert.ok(tips.length >= 3, "expected several prevention tips, got " + tips.length);
+  assert.ok(tips.some(function (li) { return /automated 'Unreachable states' check/.test(li.textContent); }));
+});
+
+test("guide: is included in the HTML export, with the pulse animation disabled under reduced motion", function () {
+  var app = createApp();
+  buildSampleMachine(app);
+  var html = app.exportHtml().html;
+  assert.ok(/Unreachable states: guide/.test(html), "guide heading present in export");
+  assert.ok(/class="ug-node ug-node-initial">Idle</.test(html));
+  assert.ok(/class="ug-node ug-node-reachable">Running</.test(html));
+  assert.ok(/class="ug-node ug-node-unreachable">Orphan</.test(html));
+  assert.ok(/@keyframes ug-pulse/.test(html), "pulse animation keyframes present");
+  assert.ok(/ug-node-unreachable\{[^}]*animation:ug-pulse/.test(html), "unreachable node animates");
+  assert.ok(/@media \(prefers-reduced-motion: reduce\)\{\.ug-node-unreachable\{animation:none;?\}\}/.test(html), "animation disabled for reduced motion");
+});
+
+test("guide: prevention tips are escaped and appear in the export", function () {
+  var app = createApp();
+  var html = app.exportHtml().html;
+  assert.ok(html.indexOf('<ul class="ug-tips">') !== -1);
+  assert.ok(html.indexOf("Re-run the automated &#39;Unreachable states&#39; check") !== -1, "apostrophes in tip text should be HTML-escaped");
 });
 
 // ---------- Run ----------
