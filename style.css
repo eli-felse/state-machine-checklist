@@ -440,6 +440,22 @@ select:focus-visible {
   margin-bottom: 0.3rem;
 }
 
+.ug-fixes-heading {
+  font-size: 0.85rem;
+  margin: 0.75rem 0 0.3rem;
+  color: var(--text-dim);
+}
+
+.ug-fixes {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+
+.ug-fixes li {
+  margin-bottom: 0.3rem;
+}
+
 @keyframes ug-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(224, 102, 95, 0.55); }
   50% { box-shadow: 0 0 0 6px rgba(224, 102, 95, 0); }

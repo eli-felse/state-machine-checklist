@@ -750,6 +750,33 @@ test("guide: prevention tips are escaped and appear in the export", function () 
   assert.ok(html.indexOf("Re-run the automated &#39;Unreachable states&#39; check") !== -1, "apostrophes in tip text should be HTML-escaped");
 });
 
+test("guide: includes a 'Fixing unreachable states' subsection with three scenario/solution items", function () {
+  var app = createApp();
+  var heading = findAll(app.$("checklist-output"), function (n) {
+    return n.className === "ug-fixes-heading";
+  })[0];
+  assert.ok(heading, "fixes heading should be present");
+  assert.ok(/Fixing unreachable states/i.test(heading.textContent));
+
+  var fixes = findAll(app.$("checklist-output"), function (n) {
+    return n.parent && n.parent.className === "ug-fixes" && n.tagName === "LI";
+  });
+  assert.strictEqual(fixes.length, 3, "expected exactly three fix scenarios, got " + fixes.length);
+  assert.ok(fixes.some(function (li) { return /dead ends/.test(li.textContent) && /default/.test(li.textContent); }), "missing-handler scenario with default-transition tip");
+  assert.ok(fixes.some(function (li) { return /Terminal states without outgoing transitions/.test(li.textContent) && /terminal\/final/.test(li.textContent); }), "terminal-state scenario with marking tip");
+  assert.ok(fixes.some(function (li) { return /Conditional transitions that never evaluate true/.test(li.textContent) && /log/i.test(li.textContent); }), "conditional-transition scenario with logging tip");
+});
+
+test("guide: 'Fixing unreachable states' subsection is included in the HTML export and escaped", function () {
+  var app = createApp();
+  var html = app.exportHtml().html;
+  assert.ok(/Fixing unreachable states/.test(html), "fixes heading present in export");
+  assert.ok(html.indexOf('<ul class="ug-fixes">') !== -1);
+  assert.ok(html.indexOf("Missing event handlers leading to dead ends") !== -1);
+  assert.ok(html.indexOf("Terminal states without outgoing transitions") !== -1);
+  assert.ok(html.indexOf("Conditional transitions that never evaluate true") !== -1);
+});
+
 // ---------- Run ----------
 
 var passed = 0;

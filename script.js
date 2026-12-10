@@ -38,6 +38,12 @@
       "If a state is only reached through a planned future feature, add a placeholder transition into it instead of leaving it fully isolated.",
       "Delete states you no longer transition into, rather than leaving them as unreachable leftovers.",
       "Only the very first state you add is treated as the initial state — reordering states afterward doesn't change that."
+    ],
+    // Quick scenario -> fix pairs for the "Fixing unreachable states" subsection.
+    fixes: [
+      "Missing event handlers leading to dead ends — add a default (catch-all) transition so every event has somewhere to go instead of stalling.",
+      "Terminal states without outgoing transitions — confirm they're explicitly marked as terminal/final states rather than left dangling by mistake.",
+      "Conditional transitions that never evaluate true — log the condition's inputs each time it's checked so you can see why it never fires."
     ]
   };
 
@@ -625,6 +631,20 @@
     });
     section.appendChild(tipsList);
 
+    var fixesHeading = document.createElement("p");
+    fixesHeading.className = "ug-fixes-heading";
+    fixesHeading.textContent = "Fixing unreachable states:";
+    section.appendChild(fixesHeading);
+
+    var fixesList = document.createElement("ul");
+    fixesList.className = "ug-fixes";
+    UNREACHABLE_GUIDE.fixes.forEach(function (fix) {
+      var li = document.createElement("li");
+      li.textContent = fix;
+      fixesList.appendChild(li);
+    });
+    section.appendChild(fixesList);
+
     container.appendChild(section);
   }
 
@@ -722,6 +742,9 @@
     var tipsRows = UNREACHABLE_GUIDE.tips.map(function (tip) {
       return "<li>" + escapeHtml(tip) + "</li>";
     }).join("\n");
+    var fixesRows = UNREACHABLE_GUIDE.fixes.map(function (fix) {
+      return "<li>" + escapeHtml(fix) + "</li>";
+    }).join("\n");
     return '<div class="checklist-section unreachable-guide">' +
       "<h3>Unreachable states: guide</h3>" +
       '<p class="guide-intro">' + escapeHtml(UNREACHABLE_GUIDE.intro) + "</p>" +
@@ -736,6 +759,8 @@
       '<p class="ug-caption">' + escapeHtml(UNREACHABLE_GUIDE.caption) + "</p>" +
       '<p class="ug-tips-heading">Prevention tips:</p>' +
       '<ul class="ug-tips">' + tipsRows + "</ul>" +
+      '<p class="ug-fixes-heading">Fixing unreachable states:</p>' +
+      '<ul class="ug-fixes">' + fixesRows + "</ul>" +
       "</div>";
   }
 
@@ -797,6 +822,8 @@
       ".ug-caption{color:var(--text-dim);font-size:0.8rem;margin:0.4rem 0 0.75rem;}\n" +
       ".ug-tips-heading{font-size:0.85rem;margin:0 0 0.3rem;color:var(--text-dim);}\n" +
       ".ug-tips{margin:0;padding-left:1.1rem;font-size:0.85rem;} .ug-tips li{margin-bottom:0.3rem;}\n" +
+      ".ug-fixes-heading{font-size:0.85rem;margin:0.75rem 0 0.3rem;color:var(--text-dim);}\n" +
+      ".ug-fixes{margin:0;padding-left:1.1rem;font-size:0.85rem;} .ug-fixes li{margin-bottom:0.3rem;}\n" +
       "@keyframes ug-pulse{0%,100%{box-shadow:0 0 0 0 rgba(224,102,95,0.55);}50%{box-shadow:0 0 0 6px rgba(224,102,95,0);}}\n" +
       "@media (prefers-reduced-motion: reduce){.ug-node-unreachable{animation:none;}}\n" +
       "footer{margin-top:2rem;color:var(--text-dim);font-size:0.85rem;text-align:center;border-top:1px solid var(--panel-border);padding-top:1rem;}\n" +
