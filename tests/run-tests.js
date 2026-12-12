@@ -707,6 +707,44 @@ test("json export: is pretty-printed with consistent 2-space indentation and a t
   assert.strictEqual(out, JSON.stringify(JSON.parse(out), null, 2) + "\n", "indentation matches JSON.stringify(data, null, 2)");
 });
 
+test("json export: nested arrays and objects are indented by exactly 2 spaces per level", function () {
+  var app = createApp();
+  buildSampleMachine(app);
+  app.save("Demo");
+  var out = app.exportJson().json;
+  var expected = [
+    "{",
+    '  "name": "Demo",',
+    '  "states": [',
+    '    "Idle",',
+    '    "Running",',
+    '    "Done"',
+    "  ],",
+    '  "terminal": [',
+    '    "Done"',
+    "  ],",
+    '  "events": [',
+    '    "start",',
+    '    "finish"',
+    "  ],",
+    '  "transitions": [',
+    "    {",
+    '      "from": "Idle",',
+    '      "event": "start",',
+    '      "to": "Running"',
+    "    },",
+    "    {",
+    '      "from": "Running",',
+    '      "event": "finish",',
+    '      "to": "Done"',
+    "    }",
+    "  ],",
+    '  "checked": {}',
+    "}"
+  ].join("\n") + "\n";
+  assert.strictEqual(out, expected, "export formatting should match the documented example exactly");
+});
+
 test("json export: round-trips states, terminal flags, events, transitions and checked items", function () {
   var app = createApp();
   buildSampleMachine(app);
