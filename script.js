@@ -39,11 +39,40 @@
       "Delete states you no longer transition into, rather than leaving them as unreachable leftovers.",
       "Only the very first state you add is treated as the initial state — reordering states afterward doesn't change that."
     ],
-    // Quick scenario -> fix pairs for the "Fixing unreachable states" subsection.
+    // Detailed scenario -> step-by-step fix pairs for the "Fixing unreachable
+    // states" subsection. Each scenario keeps a one-line summary (so the
+    // subsection stays scannable) plus ordered steps, and the conditional-
+    // transition scenario includes a short code example.
     fixes: [
-      "Missing event handlers leading to dead ends — add a default (catch-all) transition so every event has somewhere to go instead of stalling.",
-      "Terminal states without outgoing transitions — confirm they're explicitly marked as terminal/final states rather than left dangling by mistake.",
-      "Conditional transitions that never evaluate true — log the condition's inputs each time it's checked so you can see why it never fires."
+      {
+        title: "Missing event handlers leading to dead ends",
+        summary: "An event fires but no transition out of the current state handles it, so the state that event was meant to reach is never entered.",
+        steps: [
+          "Example: states Idle, Running, Recovering; events start, pause, error. Only two transitions are defined — Idle--(start)-->Running and Running--(pause)-->Idle. The 'error' event exists but no transition ever fires on it, so Recovering, the state meant to handle it, has no incoming transition at all.",
+          "Trace it back: for every event, list each transition that uses it. If an event has zero matching transitions, nothing in the machine handles it — any state that was supposed to be reached by that event is unreachable by construction, not by accident.",
+          "Fix it by adding the missing transition where the event should actually be handled (e.g. Running--(error)-->Recovering), or, if the event is meant to be ignored in some states, add an explicit self-loop so it's a documented no-op instead of a silent gap."
+        ]
+      },
+      {
+        title: "Terminal states without outgoing transitions",
+        summary: "A state with no outgoing transitions is only safe if it's genuinely final — otherwise anything that expects another transition out of it will silently get stuck.",
+        steps: [
+          "Why it causes issues: terminal states are supposed to have no outgoing transitions, so that alone isn't a problem. The problem is a state with no outgoing transitions that was never explicitly marked terminal — it looks identical to the machine. Any event sent to it is dropped, and cleanup or exit logic tied to a transition (rather than to simply entering the state) never runs.",
+          "Run the automated 'non-terminal states with no outgoing transitions' check — it flags exactly this situation.",
+          "For each flagged state, decide which case you're in: if nothing should ever happen after entering it, mark it terminal explicitly; if more events are still expected there, add the outgoing transition(s) that were missing."
+        ]
+      },
+      {
+        title: "Conditional transitions that never evaluate true",
+        summary: "A transition is defined, but its guard condition can never resolve to true, so the machine can never actually take it.",
+        steps: [
+          "Example — a guard that contradicts itself and can never be true:",
+          "Reproduce it by logging the guard's inputs every time it's checked, so you can see the actual values feeding the comparison instead of guessing.",
+          "Simplify the boolean expression on its own, away from the running system — contradictory ANDs (as in the example) and comparisons against the wrong field are the most common causes.",
+          'Fix the logic (here, status === "ready" || status === "complete") and re-run the automated reachability check to confirm the target state is reachable again.'
+        ],
+        code: "function canAdvance(ctx) {\n  // ctx.status can't equal two different strings at once —\n  // this guard can never be true, so the transition never fires.\n  return ctx.status === \"ready\" && ctx.status === \"complete\";\n}"
+      }
     ]
   };
 
@@ -86,7 +115,8 @@
     transList: $("trans-list"),
 
     checklistOutput: $("checklist-output"),
-    btnDownload: $("btn-download")
+    btnDownload: $("btn-download"),
+    btnDownloadJson: $("btn-download-json")
   };
 
   function escapeHtml(str) {
@@ -579,6 +609,44 @@
     return node;
   }
 
+  // One scenario/solution block in the "Fixing unreachable states" subsection:
+  // a title, a one-line summary, ordered step-by-step instructions, and an
+  // optional short code example (used by the conditional-transition scenario).
+  function createGuideFix(fix) {
+    var wrap = document.createElement("div");
+    wrap.className = "ug-fix";
+
+    var title = document.createElement("p");
+    title.className = "ug-fix-title";
+    title.textContent = fix.title;
+    wrap.appendChild(title);
+
+    var summary = document.createElement("p");
+    summary.className = "ug-fix-summary";
+    summary.textContent = fix.summary;
+    wrap.appendChild(summary);
+
+    var steps = document.createElement("ol");
+    steps.className = "ug-fix-steps";
+    fix.steps.forEach(function (step) {
+      var li = document.createElement("li");
+      li.textContent = step;
+      steps.appendChild(li);
+    });
+    wrap.appendChild(steps);
+
+    if (fix.code) {
+      var pre = document.createElement("pre");
+      pre.className = "ug-fix-code";
+      var code = document.createElement("code");
+      code.textContent = fix.code;
+      pre.appendChild(code);
+      wrap.appendChild(pre);
+    }
+
+    return wrap;
+  }
+
   // Static "Unreachable States" reference section: explanation, a fixed
   // example diagram (with a pulsing highlight on the unreachable node), and
   // prevention tips. Shown regardless of the user's own data.
@@ -636,12 +704,10 @@
     fixesHeading.textContent = "Fixing unreachable states:";
     section.appendChild(fixesHeading);
 
-    var fixesList = document.createElement("ul");
+    var fixesList = document.createElement("div");
     fixesList.className = "ug-fixes";
     UNREACHABLE_GUIDE.fixes.forEach(function (fix) {
-      var li = document.createElement("li");
-      li.textContent = fix;
-      fixesList.appendChild(li);
+      fixesList.appendChild(createGuideFix(fix));
     });
     section.appendChild(fixesList);
 
@@ -738,13 +804,24 @@
 
   // ---------- Download ----------
 
+  function buildGuideFixHtml(fix) {
+    var stepsRows = fix.steps.map(function (step) {
+      return "<li>" + escapeHtml(step) + "</li>";
+    }).join("\n");
+    var codeHtml = fix.code ? '<pre class="ug-fix-code"><code>' + escapeHtml(fix.code) + "</code></pre>" : "";
+    return '<div class="ug-fix">' +
+      '<p class="ug-fix-title">' + escapeHtml(fix.title) + "</p>" +
+      '<p class="ug-fix-summary">' + escapeHtml(fix.summary) + "</p>" +
+      '<ol class="ug-fix-steps">' + stepsRows + "</ol>" +
+      codeHtml +
+      "</div>";
+  }
+
   function buildUnreachableGuideHtml() {
     var tipsRows = UNREACHABLE_GUIDE.tips.map(function (tip) {
       return "<li>" + escapeHtml(tip) + "</li>";
     }).join("\n");
-    var fixesRows = UNREACHABLE_GUIDE.fixes.map(function (fix) {
-      return "<li>" + escapeHtml(fix) + "</li>";
-    }).join("\n");
+    var fixesRows = UNREACHABLE_GUIDE.fixes.map(buildGuideFixHtml).join("\n");
     return '<div class="checklist-section unreachable-guide">' +
       "<h3>Unreachable states: guide</h3>" +
       '<p class="guide-intro">' + escapeHtml(UNREACHABLE_GUIDE.intro) + "</p>" +
@@ -760,7 +837,7 @@
       '<p class="ug-tips-heading">Prevention tips:</p>' +
       '<ul class="ug-tips">' + tipsRows + "</ul>" +
       '<p class="ug-fixes-heading">Fixing unreachable states:</p>' +
-      '<ul class="ug-fixes">' + fixesRows + "</ul>" +
+      '<div class="ug-fixes">' + fixesRows + "</div>" +
       "</div>";
   }
 
@@ -823,7 +900,12 @@
       ".ug-tips-heading{font-size:0.85rem;margin:0 0 0.3rem;color:var(--text-dim);}\n" +
       ".ug-tips{margin:0;padding-left:1.1rem;font-size:0.85rem;} .ug-tips li{margin-bottom:0.3rem;}\n" +
       ".ug-fixes-heading{font-size:0.85rem;margin:0.75rem 0 0.3rem;color:var(--text-dim);}\n" +
-      ".ug-fixes{margin:0;padding-left:1.1rem;font-size:0.85rem;} .ug-fixes li{margin-bottom:0.3rem;}\n" +
+      ".ug-fixes{display:flex;flex-direction:column;gap:0.85rem;}\n" +
+      ".ug-fix{border-left:2px solid var(--panel-border);padding-left:0.75rem;}\n" +
+      ".ug-fix-title{margin:0 0 0.25rem;font-size:0.85rem;font-weight:bold;color:var(--text);}\n" +
+      ".ug-fix-summary{margin:0 0 0.4rem;font-size:0.8rem;color:var(--text-dim);}\n" +
+      ".ug-fix-steps{margin:0 0 0.4rem;padding-left:1.1rem;font-size:0.8rem;} .ug-fix-steps li{margin-bottom:0.25rem;}\n" +
+      ".ug-fix-code{margin:0;padding:0.5rem 0.65rem;background:#05070a;border:1px solid var(--panel-border);border-radius:4px;font-size:0.75rem;overflow-x:auto;white-space:pre-wrap;}\n" +
       "@keyframes ug-pulse{0%,100%{box-shadow:0 0 0 0 rgba(224,102,95,0.55);}50%{box-shadow:0 0 0 6px rgba(224,102,95,0);}}\n" +
       "@media (prefers-reduced-motion: reduce){.ug-node-unreachable{animation:none;}}\n" +
       "footer{margin-top:2rem;color:var(--text-dim);font-size:0.85rem;text-align:center;border-top:1px solid var(--panel-border);padding-top:1rem;}\n" +
@@ -868,6 +950,37 @@
     setStatus("Downloaded " + filename);
   }
 
+  // Plain-data JSON export of the checklist, kept separate from the saved/
+  // persisted localStorage representation so the exported file always has a
+  // fixed, human-readable key order and consistent 2-space indentation —
+  // see README.md for a sample of what this file looks like.
+  function buildDownloadJson() {
+    var data = {
+      name: state.name || "",
+      states: state.states,
+      terminal: state.terminal,
+      events: state.events,
+      transitions: state.transitions,
+      checked: state.checked
+    };
+    return JSON.stringify(data, null, 2) + "\n";
+  }
+
+  function handleDownloadJson() {
+    var json = buildDownloadJson();
+    var blob = new Blob([json], { type: "application/json" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    var filename = slugify(state.name || "state-machine-checklist") + ".json";
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setStatus("Downloaded " + filename);
+  }
+
   // ---------- Init ----------
 
   function attachEvents() {
@@ -890,6 +1003,7 @@
     els.btnDelete.addEventListener("click", handleDelete);
     els.btnNew.addEventListener("click", handleNew);
     els.btnDownload.addEventListener("click", handleDownload);
+    els.btnDownloadJson.addEventListener("click", handleDownloadJson);
   }
 
   function init() {

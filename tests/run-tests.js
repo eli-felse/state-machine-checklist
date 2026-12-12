@@ -228,6 +228,14 @@ function createApp(storage) {
       var d = downloads[downloads.length - 1];
       return { html: blobs[d.href].parts.join(""), filename: d.filename, type: blobs[d.href].type };
     },
+    /** Click "Download as JSON" and return the exported file text. */
+    exportJson: function () {
+      var before = downloads.length;
+      $("btn-download-json").click();
+      assert.strictEqual(downloads.length, before + 1, "download should have been triggered");
+      var d = downloads[downloads.length - 1];
+      return { json: blobs[d.href].parts.join(""), filename: d.filename, type: blobs[d.href].type };
+    },
     save: function (name) { $("checklist-name").value = name; $("btn-save").click(); },
     load: function (name) { $("saved-select").value = name; $("btn-load").click(); }
   };
@@ -673,6 +681,76 @@ test("export: embedded script is syntactically valid JavaScript", function () {
 });
 
 // =====================================================================
+// JSON export
+// =====================================================================
+
+test("json export: filename is a slug of the checklist name and type is application/json", function () {
+  var app = createApp();
+  buildSampleMachine(app);
+  app.$("checklist-name").value = "Traffic Light!";
+  app.save("Traffic Light!");
+  var out = app.exportJson();
+  assert.strictEqual(out.filename, "traffic-light.json");
+  assert.strictEqual(out.type, "application/json");
+});
+
+test("json export: is pretty-printed with consistent 2-space indentation and a trailing newline", function () {
+  var app = createApp();
+  buildSampleMachine(app);
+  var out = app.exportJson().json;
+  assert.ok(out.endsWith("\n"), "file should end with a trailing newline");
+  var lines = out.replace(/\n$/, "").split("\n");
+  assert.ok(lines.length > 1, "export should span multiple lines");
+  assert.strictEqual(lines[0], "{");
+  assert.strictEqual(lines[lines.length - 1], "}");
+  assert.ok(/^  "name": /.test(lines[1]), "top-level keys indented by exactly 2 spaces");
+  assert.strictEqual(out, JSON.stringify(JSON.parse(out), null, 2) + "\n", "indentation matches JSON.stringify(data, null, 2)");
+});
+
+test("json export: round-trips states, terminal flags, events, transitions and checked items", function () {
+  var app = createApp();
+  buildSampleMachine(app);
+  app.checkItem("state:Idle");
+  app.save("Demo");
+  var data = JSON.parse(app.exportJson().json);
+  assert.strictEqual(data.name, "Demo");
+  assert.deepStrictEqual(data.states, ["Idle", "Running", "Done"]);
+  assert.deepStrictEqual(data.terminal, ["Done"]);
+  assert.deepStrictEqual(data.events, ["start", "finish"]);
+  assert.deepStrictEqual(data.transitions, [
+    { from: "Idle", event: "start", to: "Running" },
+    { from: "Running", event: "finish", to: "Done" }
+  ]);
+  assert.strictEqual(data.checked["state:Idle"], true);
+});
+
+test("json export: empty checklist still exports valid JSON with empty arrays and a default filename", function () {
+  var app = createApp();
+  var out = app.exportJson();
+  assert.strictEqual(out.filename, "state-machine-checklist.json");
+  var data = JSON.parse(out.json);
+  assert.deepStrictEqual(data, { name: "", states: [], terminal: [], events: [], transitions: [], checked: {} });
+});
+
+test("json export: special characters in names are valid JSON (string-escaped, not HTML-escaped)", function () {
+  var app = createApp();
+  app.save('He said "hi" & left');
+  var out = app.exportJson().json;
+  assert.doesNotThrow(function () { JSON.parse(out); });
+  assert.strictEqual(JSON.parse(out).name, 'He said "hi" & left');
+  assert.ok(out.indexOf("&quot;") === -1 && out.indexOf("&amp;") === -1, "JSON export must not HTML-escape values");
+});
+
+test("json export: identical regardless of the editor's light/dark theme", function () {
+  var app = createApp();
+  buildSampleMachine(app);
+  var dark = app.exportJson().json;
+  app.toggleTheme();
+  var light = app.exportJson().json;
+  assert.strictEqual(light, dark, "JSON export has no theme-dependent content");
+});
+
+// =====================================================================
 // Unreachable states guide (static reference section)
 // =====================================================================
 
@@ -750,7 +828,7 @@ test("guide: prevention tips are escaped and appear in the export", function () 
   assert.ok(html.indexOf("Re-run the automated &#39;Unreachable states&#39; check") !== -1, "apostrophes in tip text should be HTML-escaped");
 });
 
-test("guide: includes a 'Fixing unreachable states' subsection with three scenario/solution items", function () {
+test("guide: includes a 'Fixing unreachable states' subsection with three detailed scenario/solution blocks", function () {
   var app = createApp();
   var heading = findAll(app.$("checklist-output"), function (n) {
     return n.className === "ug-fixes-heading";
@@ -759,22 +837,51 @@ test("guide: includes a 'Fixing unreachable states' subsection with three scenar
   assert.ok(/Fixing unreachable states/i.test(heading.textContent));
 
   var fixes = findAll(app.$("checklist-output"), function (n) {
-    return n.parent && n.parent.className === "ug-fixes" && n.tagName === "LI";
+    return n.classList && n.classList.contains("ug-fix");
   });
   assert.strictEqual(fixes.length, 3, "expected exactly three fix scenarios, got " + fixes.length);
-  assert.ok(fixes.some(function (li) { return /dead ends/.test(li.textContent) && /default/.test(li.textContent); }), "missing-handler scenario with default-transition tip");
-  assert.ok(fixes.some(function (li) { return /Terminal states without outgoing transitions/.test(li.textContent) && /terminal\/final/.test(li.textContent); }), "terminal-state scenario with marking tip");
-  assert.ok(fixes.some(function (li) { return /Conditional transitions that never evaluate true/.test(li.textContent) && /log/i.test(li.textContent); }), "conditional-transition scenario with logging tip");
+
+  var titles = fixes.map(function (f) {
+    return findAll(f, function (n) { return n.className === "ug-fix-title"; })[0].textContent;
+  });
+  assert.ok(titles.some(function (t) { return /dead ends/.test(t); }), "missing-handler scenario title");
+  assert.ok(titles.some(function (t) { return /Terminal states without outgoing transitions/.test(t); }), "terminal-state scenario title");
+  assert.ok(titles.some(function (t) { return /Conditional transitions that never evaluate true/.test(t); }), "conditional-transition scenario title");
+
+  fixes.forEach(function (f) {
+    var steps = findAll(f, function (n) { return n.parent && n.parent.className === "ug-fix-steps" && n.tagName === "LI"; });
+    assert.ok(steps.length >= 2, "each scenario should have multiple step-by-step instructions, got " + steps.length);
+  });
+
+  var missingHandlerFix = fixes.filter(function (f) {
+    return /dead ends/.test(findAll(f, function (n) { return n.className === "ug-fix-title"; })[0].textContent);
+  })[0];
+  assert.ok(/Recovering/.test(missingHandlerFix.textContent), "missing-handler scenario includes a worked trace-back example");
+
+  var terminalFix = fixes.filter(function (f) {
+    return /Terminal states without outgoing transitions/.test(findAll(f, function (n) { return n.className === "ug-fix-title"; })[0].textContent);
+  })[0];
+  assert.ok(/dropped/.test(terminalFix.textContent), "terminal-state scenario explains why unmarked dead ends cause issues");
+
+  var conditionalFix = fixes.filter(function (f) {
+    return /Conditional transitions that never evaluate true/.test(findAll(f, function (n) { return n.className === "ug-fix-title"; })[0].textContent);
+  })[0];
+  var code = findAll(conditionalFix, function (n) { return n.className === "ug-fix-code"; })[0];
+  assert.ok(code, "conditional-transition scenario includes a code snippet");
+  assert.ok(/ctx\.status === "ready" && ctx\.status === "complete"/.test(code.textContent), "code snippet shows a boolean condition that can never be true");
 });
 
 test("guide: 'Fixing unreachable states' subsection is included in the HTML export and escaped", function () {
   var app = createApp();
   var html = app.exportHtml().html;
   assert.ok(/Fixing unreachable states/.test(html), "fixes heading present in export");
-  assert.ok(html.indexOf('<ul class="ug-fixes">') !== -1);
+  assert.ok(html.indexOf('<div class="ug-fixes">') !== -1);
+  assert.ok((html.match(/class="ug-fix"/g) || []).length === 3, "expected three fix blocks in export");
   assert.ok(html.indexOf("Missing event handlers leading to dead ends") !== -1);
   assert.ok(html.indexOf("Terminal states without outgoing transitions") !== -1);
   assert.ok(html.indexOf("Conditional transitions that never evaluate true") !== -1);
+  assert.ok(html.indexOf('<pre class="ug-fix-code"><code>') !== -1, "code example present in export");
+  assert.ok(html.indexOf("ctx.status === &quot;ready&quot; &amp;&amp; ctx.status === &quot;complete&quot;") !== -1, "code example is HTML-escaped");
 });
 
 // ---------- Run ----------
