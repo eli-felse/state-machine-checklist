@@ -69,9 +69,34 @@
           "Example — a guard that contradicts itself and can never be true:",
           "Reproduce it by logging the guard's inputs every time it's checked, so you can see the actual values feeding the comparison instead of guessing.",
           "Simplify the boolean expression on its own, away from the running system — contradictory ANDs (as in the example) and comparisons against the wrong field are the most common causes.",
-          'Fix the logic (here, status === "ready" || status === "complete") and re-run the automated reachability check to confirm the target state is reachable again.'
+          'Fix the logic (here, status === "ready" || status === "complete") and re-run the automated reachability check to confirm the target state is reachable again.',
+          "The same scenario as a JSON export — an event handler paired with a conditional transition whose guard can never be satisfied, with comments mapping each part to the equivalent LangGraph and python-statemachine concepts:"
         ],
-        code: "function canAdvance(ctx) {\n  // ctx.status can't equal two different strings at once —\n  // this guard can never be true, so the transition never fires.\n  return ctx.status === \"ready\" && ctx.status === \"complete\";\n}"
+        code: "function canAdvance(ctx) {\n  // ctx.status can't equal two different strings at once —\n  // this guard can never be true, so the transition never fires.\n  return ctx.status === \"ready\" && ctx.status === \"complete\";\n}",
+        jsonExample: "{\n" +
+          "  // Event handler: \"advance\" is the event this transition listens for.\n" +
+          "  \"events\": [\"advance\"],\n" +
+          "  \"transitions\": [\n" +
+          "    {\n" +
+          "      \"from\": \"ready\",\n" +
+          "      \"event\": \"advance\",\n" +
+          "      \"to\": \"advanced\",\n" +
+          "      // Conditional transition: \"guard\" must evaluate true before \"advance\"\n" +
+          "      // is allowed to fire. It never can — ctx.status can't equal two\n" +
+          "      // different strings at once — so \"advanced\" stays unreachable\n" +
+          "      // through this transition, same as the canAdvance() example above.\n" +
+          "      //\n" +
+          "      // LangGraph: equivalent to the callable passed to add_conditional_edges().\n" +
+          "      // It inspects state and returns the routing key for the next node;\n" +
+          "      // if it can never return \"advanced\", that edge is defined but never taken.\n" +
+          "      //\n" +
+          "      // python-statemachine: equivalent to a Transition's cond= guard, e.g.\n" +
+          "      // ready.to(advanced, cond=\"can_advance\"). If can_advance() can never\n" +
+          "      // return True, .advance() stays legal to call but never actually fires.\n" +
+          "      \"guard\": \"ctx.status === \\\"ready\\\" && ctx.status === \\\"complete\\\"\"\n" +
+          "    }\n" +
+          "  ]\n" +
+          "}"
       }
     ]
   };
@@ -644,6 +669,15 @@
       wrap.appendChild(pre);
     }
 
+    if (fix.jsonExample) {
+      var jsonPre = document.createElement("pre");
+      jsonPre.className = "ug-fix-code";
+      var jsonCode = document.createElement("code");
+      jsonCode.textContent = fix.jsonExample;
+      jsonPre.appendChild(jsonCode);
+      wrap.appendChild(jsonPre);
+    }
+
     return wrap;
   }
 
@@ -809,11 +843,13 @@
       return "<li>" + escapeHtml(step) + "</li>";
     }).join("\n");
     var codeHtml = fix.code ? '<pre class="ug-fix-code"><code>' + escapeHtml(fix.code) + "</code></pre>" : "";
+    var jsonExampleHtml = fix.jsonExample ? '<pre class="ug-fix-code"><code>' + escapeHtml(fix.jsonExample) + "</code></pre>" : "";
     return '<div class="ug-fix">' +
       '<p class="ug-fix-title">' + escapeHtml(fix.title) + "</p>" +
       '<p class="ug-fix-summary">' + escapeHtml(fix.summary) + "</p>" +
       '<ol class="ug-fix-steps">' + stepsRows + "</ol>" +
       codeHtml +
+      jsonExampleHtml +
       "</div>";
   }
 
