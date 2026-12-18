@@ -909,6 +909,36 @@ test("guide: includes a 'Fixing unreachable states' subsection with three detail
   assert.ok(/ctx\.status === "ready" && ctx\.status === "complete"/.test(code.textContent), "code snippet shows a boolean condition that can never be true");
 });
 
+test("guide: conditional-transition scenario includes side-by-side JSON/LangGraph/python-statemachine mappings", function () {
+  var app = createApp();
+  var fixes = findAll(app.$("checklist-output"), function (n) {
+    return n.classList && n.classList.contains("ug-fix");
+  });
+  var conditionalFix = fixes.filter(function (f) {
+    return /Conditional transitions that never evaluate true/.test(findAll(f, function (n) { return n.className === "ug-fix-title"; })[0].textContent);
+  })[0];
+
+  var mappingsWrap = findAll(conditionalFix, function (n) { return n.className === "ug-fix-mappings"; })[0];
+  assert.ok(mappingsWrap, "side-by-side mappings container should be present");
+
+  var mappingCols = findAll(conditionalFix, function (n) { return n.classList && n.classList.contains("ug-fix-mapping"); });
+  assert.strictEqual(mappingCols.length, 3, "expected exactly three side-by-side panels (JSON, LangGraph, python-statemachine)");
+
+  var labels = mappingCols.map(function (col) {
+    return findAll(col, function (n) { return n.className === "ug-fix-mapping-label"; })[0].textContent;
+  });
+  assert.ok(labels.some(function (l) { return /JSON export/i.test(l); }), "a JSON export panel should be labeled");
+  assert.ok(labels.some(function (l) { return /LangGraph/.test(l); }), "a LangGraph panel should be labeled");
+  assert.ok(labels.some(function (l) { return /python-statemachine/.test(l); }), "a python-statemachine panel should be labeled");
+
+  var jsonCode = findAll(mappingCols[0], function (n) { return n.className === "ug-fix-code"; })[0];
+  assert.ok(/"guard": "ctx\.status === \\"ready\\" && ctx\.status === \\"complete\\""/.test(jsonCode.textContent), "JSON panel pairs an event handler with the unsatisfiable guard");
+
+  var allText = mappingCols.map(function (c) { return c.textContent; }).join("\n");
+  assert.ok(/add_conditional_edges/.test(allText), "LangGraph panel shows its routing-function mechanism");
+  assert.ok(/cond="can_advance"/.test(allText), "python-statemachine panel shows its cond= guard mechanism");
+});
+
 test("guide: 'Fixing unreachable states' subsection is included in the HTML export and escaped", function () {
   var app = createApp();
   var html = app.exportHtml().html;
@@ -920,6 +950,13 @@ test("guide: 'Fixing unreachable states' subsection is included in the HTML expo
   assert.ok(html.indexOf("Conditional transitions that never evaluate true") !== -1);
   assert.ok(html.indexOf('<pre class="ug-fix-code"><code>') !== -1, "code example present in export");
   assert.ok(html.indexOf("ctx.status === &quot;ready&quot; &amp;&amp; ctx.status === &quot;complete&quot;") !== -1, "code example is HTML-escaped");
+  assert.ok(html.indexOf('<div class="ug-fix-mappings">') !== -1, "side-by-side mappings container present in export");
+  assert.ok((html.match(/class="ug-fix-mapping"/g) || []).length === 3, "expected three side-by-side mapping panels in export");
+  assert.ok(html.indexOf("LangGraph equivalent") !== -1, "LangGraph panel label present in export");
+  assert.ok(html.indexOf("python-statemachine equivalent") !== -1, "python-statemachine panel label present in export");
+  assert.ok(html.indexOf("add_conditional_edges") !== -1, "LangGraph routing mechanism shown in export");
+  assert.ok(html.indexOf('cond=&quot;can_advance&quot;') !== -1, "python-statemachine cond= guard shown and escaped in export");
+  assert.ok(CSS_SRC.indexOf(".ug-fix-mappings") !== -1, "side-by-side mapping layout styled in style.css");
 });
 
 // ---------- Run ----------

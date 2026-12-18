@@ -70,33 +70,66 @@
           "Reproduce it by logging the guard's inputs every time it's checked, so you can see the actual values feeding the comparison instead of guessing.",
           "Simplify the boolean expression on its own, away from the running system — contradictory ANDs (as in the example) and comparisons against the wrong field are the most common causes.",
           'Fix the logic (here, status === "ready" || status === "complete") and re-run the automated reachability check to confirm the target state is reachable again.',
-          "The same scenario as a JSON export — an event handler paired with a conditional transition whose guard can never be satisfied, with comments mapping each part to the equivalent LangGraph and python-statemachine concepts:"
+          "The same scenario side by side across three representations — a JSON export, the equivalent LangGraph routing function, and the equivalent python-statemachine transition — each commented to show how that representation encodes the guard and transition differently:"
         ],
         code: "function canAdvance(ctx) {\n  // ctx.status can't equal two different strings at once —\n  // this guard can never be true, so the transition never fires.\n  return ctx.status === \"ready\" && ctx.status === \"complete\";\n}",
-        jsonExample: "{\n" +
-          "  // Event handler: \"advance\" is the event this transition listens for.\n" +
-          "  \"events\": [\"advance\"],\n" +
-          "  \"transitions\": [\n" +
-          "    {\n" +
-          "      \"from\": \"ready\",\n" +
-          "      \"event\": \"advance\",\n" +
-          "      \"to\": \"advanced\",\n" +
-          "      // Conditional transition: \"guard\" must evaluate true before \"advance\"\n" +
-          "      // is allowed to fire. It never can — ctx.status can't equal two\n" +
-          "      // different strings at once — so \"advanced\" stays unreachable\n" +
-          "      // through this transition, same as the canAdvance() example above.\n" +
-          "      //\n" +
-          "      // LangGraph: equivalent to the callable passed to add_conditional_edges().\n" +
-          "      // It inspects state and returns the routing key for the next node;\n" +
-          "      // if it can never return \"advanced\", that edge is defined but never taken.\n" +
-          "      //\n" +
-          "      // python-statemachine: equivalent to a Transition's cond= guard, e.g.\n" +
-          "      // ready.to(advanced, cond=\"can_advance\"). If can_advance() can never\n" +
-          "      // return True, .advance() stays legal to call but never actually fires.\n" +
-          "      \"guard\": \"ctx.status === \\\"ready\\\" && ctx.status === \\\"complete\\\"\"\n" +
-          "    }\n" +
-          "  ]\n" +
-          "}"
+        mappings: [
+          {
+            label: "JSON export",
+            code: "{\n" +
+              "  // Event handler: \"advance\" is the event this transition listens for.\n" +
+              "  \"events\": [\"advance\"],\n" +
+              "  \"transitions\": [\n" +
+              "    {\n" +
+              "      \"from\": \"ready\",\n" +
+              "      \"event\": \"advance\",\n" +
+              "      \"to\": \"advanced\",\n" +
+              "      // Conditional transition: \"guard\" must evaluate true before \"advance\"\n" +
+              "      // is allowed to fire. It never can — ctx.status can't equal two\n" +
+              "      // different strings at once — so \"advanced\" stays unreachable\n" +
+              "      // through this transition, same as the canAdvance() example above.\n" +
+              "      // Compare how LangGraph and python-statemachine represent this same\n" +
+              "      // guard+transition pair in the panels alongside this one.\n" +
+              "      \"guard\": \"ctx.status === \\\"ready\\\" && ctx.status === \\\"complete\\\"\"\n" +
+              "    }\n" +
+              "  ]\n" +
+              "}"
+          },
+          {
+            label: "LangGraph equivalent",
+            code: "# LangGraph has no separate \"guard\" field: routing logic lives entirely\n" +
+              "# in a plain function passed to add_conditional_edges(). That function\n" +
+              "# receives the graph's state and returns the *name* of the next node,\n" +
+              "# so \"should this fire\" and \"where do I go\" are a single decision\n" +
+              "# instead of the JSON's separate \"guard\" and \"to\" fields.\n" +
+              "def route_from_ready(state):\n" +
+              "    if state[\"status\"] == \"ready\" and state[\"status\"] == \"complete\":\n" +
+              "        return \"advanced\"  # unreachable — same contradiction as the JSON guard\n" +
+              "    return \"ready\"\n" +
+              "\n" +
+              "graph.add_conditional_edges(\n" +
+              "    \"ready\",\n" +
+              "    route_from_ready,\n" +
+              "    {\"advanced\": \"advanced\", \"ready\": \"ready\"},\n" +
+              ")"
+          },
+          {
+            label: "python-statemachine equivalent",
+            code: "# python-statemachine stays closer to the JSON shape: the guard is a\n" +
+              "# cond= callable attached directly to a Transition object, declared\n" +
+              "# together with its \"from\"/\"to\" states — unlike LangGraph, which\n" +
+              "# separates the edge map from the function that picks between edges.\n" +
+              "class Workflow(StateMachine):\n" +
+              "    ready = State(initial=True)\n" +
+              "    advanced = State()\n" +
+              "\n" +
+              "    advance = ready.to(advanced, cond=\"can_advance\")\n" +
+              "\n" +
+              "    def can_advance(self):\n" +
+              "        # Same unsatisfiable guard as the JSON export's \"guard\" string.\n" +
+              "        return self.model.status == \"ready\" and self.model.status == \"complete\""
+          }
+        ]
       }
     ]
   };
@@ -669,13 +702,28 @@
       wrap.appendChild(pre);
     }
 
-    if (fix.jsonExample) {
-      var jsonPre = document.createElement("pre");
-      jsonPre.className = "ug-fix-code";
-      var jsonCode = document.createElement("code");
-      jsonCode.textContent = fix.jsonExample;
-      jsonPre.appendChild(jsonCode);
-      wrap.appendChild(jsonPre);
+    if (fix.mappings) {
+      var mapWrap = document.createElement("div");
+      mapWrap.className = "ug-fix-mappings";
+      fix.mappings.forEach(function (mapping) {
+        var mapCol = document.createElement("div");
+        mapCol.className = "ug-fix-mapping";
+
+        var mapLabel = document.createElement("p");
+        mapLabel.className = "ug-fix-mapping-label";
+        mapLabel.textContent = mapping.label;
+        mapCol.appendChild(mapLabel);
+
+        var mapPre = document.createElement("pre");
+        mapPre.className = "ug-fix-code";
+        var mapCode = document.createElement("code");
+        mapCode.textContent = mapping.code;
+        mapPre.appendChild(mapCode);
+        mapCol.appendChild(mapPre);
+
+        mapWrap.appendChild(mapCol);
+      });
+      wrap.appendChild(mapWrap);
     }
 
     return wrap;
@@ -843,13 +891,22 @@
       return "<li>" + escapeHtml(step) + "</li>";
     }).join("\n");
     var codeHtml = fix.code ? '<pre class="ug-fix-code"><code>' + escapeHtml(fix.code) + "</code></pre>" : "";
-    var jsonExampleHtml = fix.jsonExample ? '<pre class="ug-fix-code"><code>' + escapeHtml(fix.jsonExample) + "</code></pre>" : "";
+    var mappingsHtml = "";
+    if (fix.mappings) {
+      var mapCols = fix.mappings.map(function (mapping) {
+        return '<div class="ug-fix-mapping">' +
+          '<p class="ug-fix-mapping-label">' + escapeHtml(mapping.label) + "</p>" +
+          '<pre class="ug-fix-code"><code>' + escapeHtml(mapping.code) + "</code></pre>" +
+          "</div>";
+      }).join("\n");
+      mappingsHtml = '<div class="ug-fix-mappings">' + mapCols + "</div>";
+    }
     return '<div class="ug-fix">' +
       '<p class="ug-fix-title">' + escapeHtml(fix.title) + "</p>" +
       '<p class="ug-fix-summary">' + escapeHtml(fix.summary) + "</p>" +
       '<ol class="ug-fix-steps">' + stepsRows + "</ol>" +
       codeHtml +
-      jsonExampleHtml +
+      mappingsHtml +
       "</div>";
   }
 
@@ -942,6 +999,8 @@
       ".ug-fix-summary{margin:0 0 0.4rem;font-size:0.8rem;color:var(--text-dim);}\n" +
       ".ug-fix-steps{margin:0 0 0.4rem;padding-left:1.1rem;font-size:0.8rem;} .ug-fix-steps li{margin-bottom:0.25rem;}\n" +
       ".ug-fix-code{margin:0;padding:0.5rem 0.65rem;background:#05070a;border:1px solid var(--panel-border);border-radius:4px;font-size:0.75rem;overflow-x:auto;white-space:pre-wrap;}\n" +
+      ".ug-fix-mappings{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.6rem;margin-top:0.4rem;}\n" +
+      ".ug-fix-mapping-label{margin:0 0 0.25rem;font-size:0.7rem;font-weight:bold;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.03em;}\n" +
       "@keyframes ug-pulse{0%,100%{box-shadow:0 0 0 0 rgba(224,102,95,0.55);}50%{box-shadow:0 0 0 6px rgba(224,102,95,0);}}\n" +
       "@media (prefers-reduced-motion: reduce){.ug-node-unreachable{animation:none;}}\n" +
       "footer{margin-top:2rem;color:var(--text-dim);font-size:0.85rem;text-align:center;border-top:1px solid var(--panel-border);padding-top:1rem;}\n" +
